@@ -1004,16 +1004,48 @@ const [opportunityNotifications, setOpportunityNotifications] = useState(true);
   const [isCheckingLogin, setIsCheckingLogin] = useState(true);
 
   useEffect(() => {
-    const isLoggedIn = localStorage.getItem("awasarNepalLoggedIn");
+    let isMounted = true;
 
-    const savedUser = JSON.parse(localStorage.getItem("awasarNepalUser"));
+    const syncAuthSession = (session) => {
+      if (!isMounted) return;
 
-    if (isLoggedIn === "true" && savedUser) {
-      setLoggedInUser(savedUser.name);
-      setLoggedInEmail(savedUser.email);
-    }
+      const user = session?.user;
 
-    setIsCheckingLogin(false);
+      if (user) {
+        const userName = user.user_metadata?.name || user.email || "";
+
+        setLoggedInUser(userName);
+        setLoggedInEmail(user.email || "");
+
+        localStorage.setItem("awasarNepalLoggedIn", "true");
+        localStorage.setItem(
+          "awasarNepalUser",
+          JSON.stringify({
+            name: userName,
+            email: user.email || "",
+            phone: user.user_metadata?.phone || "",
+          }),
+        );
+      } else {
+        setLoggedInUser("");
+        setLoggedInEmail("");
+        localStorage.removeItem("awasarNepalLoggedIn");
+        localStorage.removeItem("awasarNepalUser");
+      }
+
+      setIsCheckingLogin(false);
+    };
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      syncAuthSession(session);
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -1068,15 +1100,64 @@ const [opportunityNotifications, setOpportunityNotifications] = useState(true);
 
   const [editPhone, setEditPhone] = useState("");
 
-  const [applications, setApplications] = useState(() => {
-    const savedApplications = localStorage.getItem("awasarNepalApplications");
+  const [applications, setApplications] = useState([]);
+  const [applicationsLoading, setApplicationsLoading] = useState(false);
+  const [applicationSubmitting, setApplicationSubmitting] = useState(false);
+  const [applicationError, setApplicationError] = useState("");
 
-    return savedApplications ? JSON.parse(savedApplications) : [];
+  const [applicationForm, setApplicationForm] = useState({
+    applicant_name: "",
+    applicant_email: "",
+    applicant_phone: "",
+    education_level: "",
+    institution: "",
+    cover_letter: "",
+    privacy_consent: false,
   });
 
   const [applicantName, setApplicantName] = useState("");
-
   const [applicantEmail, setApplicantEmail] = useState("");
+  const fetchApplications = async () => {
+    setApplicationsLoading(true);
+
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError || !user) {
+        setApplications([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("opportunity_applications")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("Application loading error:", error);
+        setApplicationError("Could not load your applications.");
+        return;
+      }
+
+      setApplications(data || []);
+    } catch (error) {
+      console.error("Unexpected application loading error:", error);
+      setApplicationError("Could not load your applications.");
+    } finally {
+      setApplicationsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (loggedInUser && showDashboard) {
+      fetchApplications();
+    }
+  }, [loggedInUser, showDashboard]);
+
   const [currentPage, setCurrentPage] = useState("home");
 
   const [exploreSearch, setExploreSearch] = useState("");
@@ -1542,6 +1623,20 @@ useEffect(() => {
   });
 
   const getCompleteOpportunity = (item) => {
+    const fallbackId = [
+      item.type || item.category || "opportunity",
+      item.title || "untitled",
+      item.location || "online",
+    ]
+      .map((value) =>
+        String(value)
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, ""),
+      )
+      .join("-");
+
     return {
       organization: "Awasar Nepal Partner Organization",
 
@@ -1564,6 +1659,7 @@ useEffect(() => {
       applyLink: "#",
 
       ...item,
+      id: item.id || item.opportunity_id || `local-${fallbackId}`,
     };
   };
 
@@ -1674,43 +1770,85 @@ useEffect(() => {
       });
     }, 200);
   };
-  const handleApply = (opportunity) => {
-    if (!loggedInUser) {
-      alert("Please log in before applying.");
-      setShowLogin(true);
+  const handleSubmitApplication = async (e) => {
+    e.preventDefault();
+
+    if (applicationSubmitting) return;
+
+    if (!selectedOpportunity?.id) {
+      setApplicationError("Opportunity information is missing. Please close this form and try again.");
       return;
     }
 
-    const alreadyApplied = applications.some(
-      (item) => item.title === opportunity.title,
-    );
-
-    if (alreadyApplied) {
-      alert("You have already applied for this opportunity.");
+    if (!applicationForm.privacy_consent) {
+      setApplicationError("Please accept the privacy and consent statement.");
       return;
     }
 
-    const newApplication = {
-      id: Date.now(),
-      title: opportunity.title,
-      organization:
-        opportunity.organization || "Awasar Nepal Partner Organization",
-      location: opportunity.location,
-      deadline: opportunity.deadline,
-      status: "Applied",
-      appliedAt: new Date().toLocaleDateString(),
-    };
+    setApplicationSubmitting(true);
+    setApplicationError("");
 
-    const updatedApplications = [...applications, newApplication];
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
 
-    setApplications(updatedApplications);
+      if (userError || !user) {
+        setApplicationError("Your login session has expired. Please log in again.");
+        setShowApplication(false);
+        setShowLogin(true);
+        return;
+      }
 
-    localStorage.setItem(
-      "awasarNepalApplications",
-      JSON.stringify(updatedApplications),
-    );
+      const { error } = await supabase
+        .from("opportunity_applications")
+        .insert({
+          user_id: user.id,
+          opportunity_id: String(selectedOpportunity.id),
+          opportunity_title: selectedOpportunity.title,
+          organization: selectedOpportunity.organization || null,
+          applicant_name: applicationForm.applicant_name.trim(),
+          applicant_email: applicationForm.applicant_email.trim(),
+          applicant_phone: applicationForm.applicant_phone.trim(),
+          education_level: applicationForm.education_level,
+          institution: applicationForm.institution.trim() || null,
+          cover_letter: applicationForm.cover_letter.trim(),
+          privacy_consent: true,
+        });
 
-    alert("Application added to your tracker successfully! 🎉");
+      if (error) {
+        console.error("Application submission error:", error);
+
+        if (error.code === "23505") {
+          setApplicationError("You have already applied for this opportunity.");
+        } else {
+          setApplicationError(error.message || "Your application could not be submitted.");
+        }
+        return;
+      }
+
+      await fetchApplications();
+      setShowApplication(false);
+      setSelectedOpportunity(null);
+
+      setApplicationForm({
+        applicant_name: "",
+        applicant_email: "",
+        applicant_phone: "",
+        education_level: "",
+        institution: "",
+        cover_letter: "",
+        privacy_consent: false,
+      });
+
+      alert("Your application has been submitted successfully! 🎉");
+    } catch (error) {
+      console.error("Unexpected application submission error:", error);
+      setApplicationError("Something went wrong. Please try again.");
+    } finally {
+      setApplicationSubmitting(false);
+    }
   };
 
   const handleSaveProfile = (e) => {
@@ -5804,19 +5942,30 @@ alert("Report deleted successfully.");
 
               <button
                 className="apply-btn"
-                onClick={() => {
-                  const applyLink = selectedOpportunity?.applyLink;
+                onClick={async () => {
+                  const {
+                    data: { user },
+                    error,
+                  } = await supabase.auth.getUser();
 
-                  if (!applyLink || applyLink === "#") {
-                    alert(
-                      "Official application link is not available for this opportunity.",
-                    );
+                  if (error || !user) {
+                    alert("Please log in before applying.");
+                    setShowLogin(true);
                     return;
                   }
 
-                  handleApply(selectedOpportunity);
+                  setApplicationError("");
+                  setApplicationForm({
+                    applicant_name: user.user_metadata?.name || loggedInUser || "",
+                    applicant_email: user.email || loggedInEmail || "",
+                    applicant_phone: user.user_metadata?.phone || "",
+                    education_level: "",
+                    institution: "",
+                    cover_letter: "",
+                    privacy_consent: false,
+                  });
 
-                  window.open(applyLink, "_blank", "noopener,noreferrer");
+                  setShowApplication(true);
                 }}
               >
                 Apply Now →
@@ -5825,6 +5974,182 @@ alert("Report deleted successfully.");
           </div>
         </div>
       )}
+      {showApplication && selectedOpportunity && (
+        <div className="login-overlay application-overlay">
+          <div className="login-modal application-modal">
+            <button
+              type="button"
+              className="login-close"
+              onClick={() => {
+                setShowApplication(false);
+                setApplicationError("");
+              }}
+              aria-label="Close application form"
+            >
+              ×
+            </button>
+
+            <div className="login-logo">📩</div>
+            <h2>Apply for Opportunity</h2>
+            <p className="application-intro">
+              Complete the form below to submit your application.
+            </p>
+
+            <div className="application-opportunity-info">
+              <strong>{selectedOpportunity.title}</strong>
+              <span>{selectedOpportunity.organization || "Awasar Nepal Opportunity"}</span>
+            </div>
+
+            <form onSubmit={handleSubmitApplication}>
+              <label htmlFor="application-name">Full Name *</label>
+              <input
+                id="application-name"
+                type="text"
+                autoComplete="name"
+                required
+                maxLength={120}
+                value={applicationForm.applicant_name}
+                onChange={(e) =>
+                  setApplicationForm((prev) => ({
+                    ...prev,
+                    applicant_name: e.target.value,
+                  }))
+                }
+                placeholder="Enter your full name"
+              />
+
+              <label htmlFor="application-email">Email Address *</label>
+              <input
+                id="application-email"
+                type="email"
+                autoComplete="email"
+                required
+                maxLength={254}
+                value={applicationForm.applicant_email}
+                onChange={(e) =>
+                  setApplicationForm((prev) => ({
+                    ...prev,
+                    applicant_email: e.target.value,
+                  }))
+                }
+                placeholder="Enter your email address"
+              />
+
+              <label htmlFor="application-phone">Phone Number *</label>
+              <input
+                id="application-phone"
+                type="tel"
+                autoComplete="tel"
+                required
+                maxLength={20}
+                value={applicationForm.applicant_phone}
+                onChange={(e) =>
+                  setApplicationForm((prev) => ({
+                    ...prev,
+                    applicant_phone: e.target.value,
+                  }))
+                }
+                placeholder="Enter your phone number"
+              />
+
+              <label htmlFor="application-education">Education Level *</label>
+              <select
+                id="application-education"
+                required
+                value={applicationForm.education_level}
+                onChange={(e) =>
+                  setApplicationForm((prev) => ({
+                    ...prev,
+                    education_level: e.target.value,
+                  }))
+                }
+              >
+                <option value="">Select education level</option>
+                <option value="SEE">SEE</option>
+                <option value="+2 / Higher Secondary">+2 / Higher Secondary</option>
+                <option value="Bachelor's">Bachelor's</option>
+                <option value="Master's">Master's</option>
+                <option value="MPhil / PhD">MPhil / PhD</option>
+                <option value="Other">Other</option>
+              </select>
+
+              <label htmlFor="application-institution">
+                Current Institution <span>(Optional)</span>
+              </label>
+              <input
+                id="application-institution"
+                type="text"
+                maxLength={180}
+                value={applicationForm.institution}
+                onChange={(e) =>
+                  setApplicationForm((prev) => ({
+                    ...prev,
+                    institution: e.target.value,
+                  }))
+                }
+                placeholder="School, college, or university"
+              />
+
+              <label htmlFor="application-cover-letter">
+                Why are you interested in this opportunity? *
+              </label>
+              <textarea
+                id="application-cover-letter"
+                required
+                minLength={10}
+                maxLength={5000}
+                rows={5}
+                value={applicationForm.cover_letter}
+                onChange={(e) =>
+                  setApplicationForm((prev) => ({
+                    ...prev,
+                    cover_letter: e.target.value,
+                  }))
+                }
+                placeholder="Tell the organization why you are interested..."
+              />
+
+              <label className="application-consent">
+                <input
+                  type="checkbox"
+                  required
+                  checked={applicationForm.privacy_consent}
+                  onChange={(e) =>
+                    setApplicationForm((prev) => ({
+                      ...prev,
+                      privacy_consent: e.target.checked,
+                    }))
+                  }
+                />
+                <span>
+                  I confirm that the information provided is accurate and
+                  agree that Awasar Nepal may share this application with the
+                  organization responsible for this opportunity.
+                </span>
+              </label>
+
+              {applicationError && (
+                <p className="application-error" role="alert">
+                  {applicationError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                className="login-submit"
+                disabled={applicationSubmitting}
+              >
+                {applicationSubmitting ? "Submitting..." : "Submit Application →"}
+              </button>
+
+              <p className="application-required-note">
+                * Required fields. No CV or resume upload is required.
+              </p>
+            </form>
+          </div>
+        </div>
+      )}
+
       {showSubmitOpportunity && (
         <div className="login-overlay">
           <div className="submit-opportunity-modal">
@@ -6580,7 +6905,9 @@ alert("Report deleted successfully.");
             <div className="dashboard-section">
               <h3>📩 Applied Opportunities</h3>
 
-              {applications.length === 0 ? (
+              {applicationsLoading ? (
+                <p className="dashboard-empty">Loading your applications...</p>
+              ) : applications.length === 0 ? (
                 <p className="dashboard-empty">
                   You haven't applied to any opportunities yet.
                 </p>
@@ -6601,13 +6928,22 @@ alert("Report deleted successfully.");
 
             <button
               className="logout-btn"
-              onClick={() => {
+              onClick={async () => {
+                const { error } = await supabase.auth.signOut();
+
+                if (error) {
+                  alert("Could not log out: " + error.message);
+                  return;
+                }
+
                 setLoggedInUser("");
                 setLoggedInEmail("");
-
+                setApplications([]);
                 setShowDashboard(false);
+                setShowApplication(false);
 
                 localStorage.removeItem("awasarNepalLoggedIn");
+                localStorage.removeItem("awasarNepalUser");
               }}
             >
               🚪 Log out

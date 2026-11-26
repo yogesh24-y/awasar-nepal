@@ -22848,3 +22848,176 @@ html[data-theme="light"] .about-page .about-cta .primary-btn:hover {
     animation: none !important;
   }
 }
+
+
+/* ================================
+   AWASAR NEPAL APPLICATION FORM
+================================ */
+
+.application-overlay {
+  z-index: 10020;
+  overflow-y: auto;
+  align-items: flex-start;
+  padding-top: 28px;
+  padding-bottom: 28px;
+}
+
+.application-modal {
+  max-width: 560px;
+  max-height: none;
+  margin: auto;
+  text-align: left;
+}
+
+.application-modal .login-logo {
+  margin-left: 0;
+}
+
+.application-modal h2 {
+  text-align: left;
+}
+
+.application-intro {
+  color: #64748b;
+  margin: 8px 0 18px;
+}
+
+.application-opportunity-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px 15px;
+  margin-bottom: 18px;
+  border: 1px solid #e0e7ff;
+  border-radius: 12px;
+  background: #eef2ff;
+  color: #312e81;
+}
+
+.application-opportunity-info span {
+  font-size: 13px;
+  color: #6366f1;
+}
+
+.application-modal form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.application-modal form > label:not(.application-consent) {
+  margin: 7px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: #334155;
+}
+
+.application-modal form > label span {
+  font-weight: 400;
+  color: #64748b;
+}
+
+.application-modal input:not([type="checkbox"]),
+.application-modal select,
+.application-modal textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 13px;
+  border: 1px solid #dbe2ea;
+  border-radius: 10px;
+  background: #fff;
+  color: #111827;
+  font: inherit;
+  font-size: 14px;
+}
+
+.application-modal input:focus,
+.application-modal select:focus,
+.application-modal textarea:focus {
+  outline: none;
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.application-modal textarea {
+  resize: vertical;
+  min-height: 110px;
+}
+
+.application-consent {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0 4px !important;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #475569;
+  font-weight: 400 !important;
+}
+
+.application-consent input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  accent-color: #4f46e5;
+}
+
+.application-error {
+  margin: 4px 0 !important;
+  color: #dc2626 !important;
+  font-size: 13px;
+}
+
+.application-modal .login-submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.application-required-note {
+  margin: 8px 0 0 !important;
+  text-align: center;
+  font-size: 12px;
+  color: #64748b;
+}
+
+html[data-theme="dark"] .application-modal {
+  background: #111827;
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .application-modal h2,
+html[data-theme="dark"] .application-modal form > label:not(.application-consent) {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .application-intro,
+html[data-theme="dark"] .application-consent,
+html[data-theme="dark"] .application-required-note {
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .application-opportunity-info {
+  background: #1e1b4b;
+  border-color: #3730a3;
+  color: #e0e7ff;
+}
+
+html[data-theme="dark"] .application-modal input:not([type="checkbox"]),
+html[data-theme="dark"] .application-modal select,
+html[data-theme="dark"] .application-modal textarea {
+  background: #1f2937;
+  border-color: #475569;
+  color: #f8fafc;
+}
+
+@media (max-width: 600px) {
+  .application-overlay {
+    padding: 12px;
+  }
+
+  .application-modal {
+    padding: 22px;
+    width: 100%;
+  }
+}
